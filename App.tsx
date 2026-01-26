@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View, ScrollView, Animated, Platform } from 'react-native';
-import React, { useState, useEffect, useRef } from 'react';
-import AppleHealthKit, { HealthKitPermissions, HealthInputOptions } from 'react-native-health';
+import { StyleSheet, Text, View, ScrollView, Animated, Pressable } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { useHealthKit } from './hooks/useHealthKit';
 
 const STEP_GOAL = 10000;
 
@@ -44,63 +44,26 @@ const StepsProgressBar = ({ steps }: { steps: number }) => {
   );
 };
 
-const permissions: HealthKitPermissions = {
-  permissions: {
-    read: [
-      AppleHealthKit.Constants.Permissions.Steps,
-      AppleHealthKit.Constants.Permissions.DistanceWalkingRunning,
-      AppleHealthKit.Constants.Permissions.FlightsClimbed,
-    ],
-    write: [],
-  },
-};
-
 export default function App() {
-  const [hasPermission, setHasPermission] = useState(false);
-  const [stepCount, setStepCount] = useState(0);
-  const [distance, setDistance] = useState(0);
-  const [flights, setFlights] = useState(0);
-
-  useEffect(() => {
-    if (Platform.OS !== 'ios') return;
-
-    AppleHealthKit.isAvailable((err, available) => {
-      if (err || !available) {
-        console.log('HealthKit not available:', err);
-        return;
-      }
-
-      AppleHealthKit.initHealthKit(permissions, (error: string) => {
-        if (error) {
-          console.log('Error initializing HealthKit:', error);
-          return;
-        }
-        setHasPermission(true);
-      });
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!hasPermission) return;
-
-    const options: HealthInputOptions = { date: new Date().toISOString(), includeManuallyAdded: false };
-
-    AppleHealthKit.getStepCount(options, (err, result) => {
-      if (!err && result) setStepCount(result.value || 0);
-    });
-
-    AppleHealthKit.getDistanceWalkingRunning(options, (err, result) => {
-      if (!err && result) setDistance((result.value || 0) / 1000); // convert meters to KM
-    });
-
-    AppleHealthKit.getFlightsClimbed(options, (err, result) => {
-      if (!err && result) setFlights(result.value || 0);
-    });
-  }, [hasPermission]);
+  const { stepCount, distance, flights, hasPermission, openSettings, refresh, isRefreshing } = useHealthKit();
 
   return (
     <ScrollView style={styles.container}>
       <Text style={styles.title}>Today's Activity</Text>
+      <Pressable
+        onPress={hasPermission ? refresh : openSettings}
+        style={[styles.refreshButton, !hasPermission && styles.refreshButtonDisabled]}
+      >
+        <Text style={styles.refreshButtonText}>{isRefreshing ? 'Pulling…' : 'Pull updates'}</Text>
+      </Pressable>
+      {!hasPermission && (
+        <View style={styles.permissionBanner}>
+          <Text style={styles.permissionText}>Health Connect permissions required</Text>
+          <Text style={styles.permissionButton} onPress={openSettings}>
+            Open Health Connect Settings
+          </Text>
+        </View>
+      )}
       <StepsProgressBar steps={stepCount} />
       <View style={styles.metricsRow}>
         <MetricCard label="Distance (KM)" value={distance.toFixed(2)} />
@@ -173,5 +136,40 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: 'bold',
     alignSelf: 'center',
+  },
+  permissionBanner: {
+    backgroundColor: '#FF6B6B',
+    padding: 15,
+    borderRadius: 10,
+    marginBottom: 20,
+    alignItems: 'center',
+  },
+  permissionText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    marginBottom: 10,
+    textAlign: 'center',
+  },
+  permissionButton: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+    textDecorationLine: 'underline',
+  },
+  refreshButton: {
+    alignSelf: 'center',
+    backgroundColor: '#3A3A3C',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    marginBottom: 16,
+  },
+  refreshButtonDisabled: {
+    opacity: 0.7,
+  },
+  refreshButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
   },
 });
