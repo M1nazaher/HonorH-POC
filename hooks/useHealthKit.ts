@@ -22,12 +22,21 @@ if (Platform.OS === 'ios') {
   }
 }
 
+interface WearableDevice {
+  name: string;
+  type: string;
+  icon: string;
+  status: 'connected' | 'disconnected';
+  lastSync?: string;
+}
+
 export const useHealthKit = () => {
   const [hasPermission, setHasPermission] = useState(false);
   const [stepCount, setStepCount] = useState(0);
   const [distance, setDistance] = useState(0);
   const [flights, setFlights] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [connectedDevice, setConnectedDevice] = useState<WearableDevice | null>(null);
 
   // iOS HealthKit initialization
   useEffect(() => {
@@ -156,6 +165,129 @@ export const useHealthKit = () => {
     initHealthConnect();
   }, []);
 
+  // Helper function to detect device type from package name or device name
+  const detectDeviceType = (deviceName: string): string => {
+    const name = deviceName.toLowerCase();
+    if (name.includes('galaxy') || name.includes('samsung')) {
+      return 'samsung';
+    } else if (name.includes('fitbit')) {
+      return 'fitbit';
+    } else if (name.includes('garmin')) {
+      return 'garmin';
+    } else if (name.includes('apple') || name.includes('watch')) {
+      return 'apple-watch';
+    } else if (name.includes('xiaomi') || name.includes('mi band')) {
+      return 'xiaomi';
+    } else if (name.includes('huawei') || name.includes('honor')) {
+      return 'huawei';
+    } else if (name.includes('polar')) {
+      return 'polar';
+    } else if (name.includes('withings')) {
+      return 'withings';
+    }
+    return 'generic';
+  };
+
+  // Helper function to format device name
+  const formatDeviceName = (deviceName: string, deviceType: string, isActualDevice: boolean = false): string => {
+    const name = deviceName.toLowerCase();
+    
+    // If we have an actual device name (not just app name), use it as-is or format it nicely
+    if (isActualDevice) {
+      // Clean up the device name
+      return deviceName.trim();
+    }
+    
+    // Handle Samsung Health app package names - show as Samsung Health since we don't have device info
+    if (name.includes('com.sec.android.app.shealth') || name === 'shealth') {
+      return 'Samsung Health';
+    }
+    
+    // Try to extract a more readable name
+    if (name.includes('galaxy fit')) {
+      // Check for Galaxy Fit 3, 2, etc.
+      const match = name.match(/galaxy fit[^\d]*(\d+)/i) || name.match(/fit[^\d]*(\d+)/i);
+      if (match) {
+        return `Samsung Galaxy Fit ${match[1]}`;
+      }
+      // Check if it's just "fit" followed by a number
+      const fitMatch = name.match(/fit\s*(\d+)/i);
+      if (fitMatch) {
+        return `Samsung Galaxy Fit ${fitMatch[1]}`;
+      }
+      return 'Samsung Galaxy Fit';
+    } else if (name.includes('galaxy watch')) {
+      const match = name.match(/galaxy watch.*?(\d+)/i);
+      if (match) {
+        return `Samsung Galaxy Watch ${match[1]}`;
+      }
+      return 'Samsung Galaxy Watch';
+    } else if (name.includes('fitbit')) {
+      const match = name.match(/fitbit\s+(\w+)/i);
+      if (match) {
+        return `Fitbit ${match[1]}`;
+      }
+      return 'Fitbit Device';
+    } else if (name.includes('garmin')) {
+      return 'Garmin Device';
+    } else if (name.includes('apple') || name.includes('watch')) {
+      return 'Apple Watch';
+    } else if (name.includes('xiaomi') || name.includes('mi band')) {
+      const match = name.match(/mi band (\d+)/i);
+      if (match) {
+        return `Xiaomi Mi Band ${match[1]}`;
+      }
+      return 'Xiaomi Mi Band';
+    } else if (name.includes('huawei') || name.includes('honor')) {
+      return 'Huawei Device';
+    }
+    
+    // Handle other common package name patterns
+    if (deviceName.includes('.')) {
+      const parts = deviceName.split('.');
+      const lastPart = parts[parts.length - 1];
+      
+      // Special handling for common apps
+      if (lastPart === 'shealth' || lastPart === 'samsunghealth') {
+        return 'Samsung Health';
+      } else if (lastPart === 'fitbit') {
+        return 'Fitbit';
+      } else if (lastPart === 'garmin') {
+        return 'Garmin';
+      }
+      
+      // Format package name part
+      const formatted = lastPart
+        .replace(/([A-Z])/g, ' $1')
+        .replace(/^./, str => str.toUpperCase())
+        .trim();
+      
+      return formatted || deviceName;
+    }
+    
+    return deviceName;
+  };
+
+  // Helper function to get device icon
+  const getDeviceIcon = (deviceType: string): string => {
+    switch (deviceType) {
+      case 'samsung':
+        return '⌚';
+      case 'fitbit':
+        return '📱';
+      case 'garmin':
+        return '⌚';
+      case 'apple-watch':
+        return '⌚';
+      case 'xiaomi':
+        return '⌚';
+      case 'huawei':
+        return '⌚';
+      default:
+        return '⌚';
+    }
+  };
+
   const refresh = async () => {
     if (!hasPermission) return;
 
@@ -211,6 +343,102 @@ export const useHealthKit = () => {
           stepsResult.records?.reduce((sum, record) => sum + (record.count || 0), 0) ?? 0;
         setStepCount(totalSteps);
 
+        // Extract device information from step records
+        if (stepsResult.records && stepsResult.records.length > 0) {
+          let deviceName = 'Unknown Device';
+          let actualDeviceName = null;
+          let mostRecentRecord = stepsResult.records[stepsResult.records.length - 1];
+          
+          // Search through all records to find one with device information
+          for (const record of stepsResult.records) {
+            const recordAny = record as any;
+            const metadata = recordAny.metadata || {};
+            
+            // Try to get actual device name from metadata.device
+            if (metadata.device) {
+              // Device object might have manufacturer, model, type, etc.
+              const device = metadata.device;
+              const deviceParts = [];
+              
+              if (device.manufacturer) deviceParts.push(device.manufacturer);
+              if (device.model) deviceParts.push(device.model);
+              if (device.name) deviceParts.push(device.name);
+              
+              if (deviceParts.length > 0) {
+                actualDeviceName = deviceParts.join(' ');
+                mostRecentRecord = record;
+                break;
+              }
+            }
+            
+            // Also check if device info is directly in metadata
+            if (!actualDeviceName && (metadata.model || metadata.manufacturer)) {
+              const parts = [metadata.manufacturer, metadata.model].filter(Boolean);
+              if (parts.length > 0) {
+                actualDeviceName = parts.join(' ');
+                mostRecentRecord = record;
+                break;
+              }
+            }
+          }
+          
+          const recordAny = mostRecentRecord as any;
+          const metadata = recordAny.metadata || {};
+          
+          // If we found actual device name, use it
+          if (actualDeviceName) {
+            deviceName = actualDeviceName;
+          } else {
+            // Fallback to dataOrigin (app name)
+            const dataOrigin = metadata.dataOrigin || 
+                              recordAny.dataOrigin || 
+                              metadata.dataSource ||
+                              recordAny.source;
+            
+            if (dataOrigin) {
+              if (typeof dataOrigin === 'string') {
+                deviceName = dataOrigin;
+              } else {
+                deviceName = dataOrigin.packageName || 
+                            dataOrigin.appPackageName || 
+                            dataOrigin.name ||
+                            dataOrigin.toString() ||
+                            'Unknown Device';
+              }
+            }
+          }
+          
+          // Also try to get device info from the record itself
+          if (deviceName === 'Unknown Device' && recordAny.device) {
+            deviceName = recordAny.device.name || recordAny.device.model || deviceName;
+          }
+          
+          const deviceType = detectDeviceType(deviceName);
+          
+          // Calculate last sync time from most recent record
+          const recordTime = recordAny.startTime || recordAny.time || recordAny.endTime;
+          const lastSyncDate = recordTime ? new Date(recordTime) : new Date();
+          const minutesAgo = Math.floor((now.getTime() - lastSyncDate.getTime()) / (1000 * 60));
+          const lastSync = minutesAgo < 1 ? 'Just now' : 
+                         minutesAgo < 60 ? `${minutesAgo} minute${minutesAgo > 1 ? 's' : ''} ago` :
+                         `${Math.floor(minutesAgo / 60)} hour${Math.floor(minutesAgo / 60) > 1 ? 's' : ''} ago`;
+
+          setConnectedDevice({
+            name: formatDeviceName(deviceName, deviceType, actualDeviceName !== null),
+            type: deviceType,
+            icon: getDeviceIcon(deviceType),
+            status: 'connected',
+            lastSync,
+          });
+          
+          // Log for debugging
+          console.log('Device detection - Most recent record:', JSON.stringify(recordAny, null, 2));
+          console.log('Device detection - Metadata:', JSON.stringify(metadata, null, 2));
+          console.log('Device detection - Device name:', deviceName);
+          console.log('Device detection - Actual device name:', actualDeviceName);
+          console.log('Device detection - Formatted name:', formatDeviceName(deviceName, deviceType, actualDeviceName !== null));
+        }
+
         const distanceResult = await readRecords('Distance', {
           timeRangeFilter: {
             operator: 'between',
@@ -262,5 +490,6 @@ export const useHealthKit = () => {
     isRefreshing,
     openSettings,
     refresh,
+    connectedDevice,
   };
 };
