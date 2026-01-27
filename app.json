@@ -32,6 +32,7 @@
       "react-native-health",
       "expo-health-connect",
       "react-native-health-connect",
+      "expo-notifications",
       [
         "expo-build-properties",
         {

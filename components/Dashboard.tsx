@@ -1,73 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
   Pressable,
+  Modal,
 } from 'react-native';
 import { useHealthKit } from '../hooks/useHealthKit';
+import { Task, TaskType, TaskStatus } from '../types/study';
+import { useStudy } from '../contexts/StudyContext';
+import ActivitySessionScreen from './ActivitySessionScreen';
 
-interface Task {
-  id: string;
-  title: string;
-  type: 'survey' | 'lab' | 'symptom' | 'other';
-  completedAt?: string;
-  dueDate?: string;
-  status: 'completed' | 'upcoming';
-}
-
-// Mock data - replace with real data later
-const mockCompletedTasks: Task[] = [
-  {
-    id: '1',
-    title: 'Baseline Health Survey',
-    type: 'survey',
-    completedAt: '2026-01-24',
-    status: 'completed',
-  },
-  {
-    id: '2',
-    title: 'Blood Pressure Reading',
-    type: 'lab',
-    completedAt: '2026-01-23',
-    status: 'completed',
-  },
-  {
-    id: '3',
-    title: 'Daily Symptom Check',
-    type: 'symptom',
-    completedAt: '2026-01-25',
-    status: 'completed',
-  },
-];
-
-const mockUpcomingTasks: Task[] = [
-  {
-    id: '4',
-    title: 'Weekly Health Survey',
-    type: 'survey',
-    dueDate: '2026-01-27',
-    status: 'upcoming',
-  },
-  {
-    id: '5',
-    title: 'Lab Results Upload',
-    type: 'lab',
-    dueDate: '2026-01-28',
-    status: 'upcoming',
-  },
-  {
-    id: '6',
-    title: 'Daily Symptom Check',
-    type: 'symptom',
-    dueDate: 'Today',
-    status: 'upcoming',
-  },
-];
-
-const TaskCard = ({ task }: { task: Task }) => {
-  const getTaskIcon = (type: string) => {
+const TaskCard = ({ task, onPress }: { task: Task; onPress?: () => void }) => {
+  const getTaskIcon = (type: TaskType) => {
     switch (type) {
       case 'survey':
         return '📋';
@@ -75,12 +21,16 @@ const TaskCard = ({ task }: { task: Task }) => {
         return '🧪';
       case 'symptom':
         return '💊';
+      case 'physical_activity':
+        return '🏃';
+      case 'medication':
+        return '💊';
       default:
         return '📝';
     }
   };
 
-  const getTaskColor = (type: string) => {
+  const getTaskColor = (type: TaskType) => {
     switch (type) {
       case 'survey':
         return '#4A9EFF';
@@ -88,10 +38,44 @@ const TaskCard = ({ task }: { task: Task }) => {
         return '#9B59B6';
       case 'symptom':
         return '#E74C3C';
+      case 'physical_activity':
+        return '#27AE60';
+      case 'medication':
+        return '#E67E22';
       default:
         return '#FFD700';
     }
   };
+
+  const formatDate = (dateString: string): string => {
+    const date = new Date(dateString);
+    const today = new Date();
+    const diffTime = date.getTime() - today.getTime();
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    
+    if (diffDays === 0) return 'Today';
+    if (diffDays === 1) return 'Tomorrow';
+    if (diffDays === -1) return 'Yesterday';
+    if (diffDays < 0) return `${Math.abs(diffDays)} days ago`;
+    return `In ${diffDays} days`;
+  };
+
+  const getStatusBadge = (status: TaskStatus) => {
+    switch (status) {
+      case 'in_progress':
+        return { text: 'In Progress', color: '#FFD700' };
+      case 'overdue':
+        return { text: 'Overdue', color: '#E74C3C' };
+      case 'pending':
+        return { text: 'Pending', color: '#A0A0A0' };
+      default:
+        return null;
+    }
+  };
+
+  const statusBadge = getStatusBadge(task.status);
+
+  const isClickable = task.type === 'physical_activity' && task.metadata?.requiresWearable && task.status !== 'completed';
 
   return (
     <Pressable
@@ -100,17 +84,58 @@ const TaskCard = ({ task }: { task: Task }) => {
         { borderLeftColor: getTaskColor(task.type) },
         pressed && styles.taskCardPressed,
       ]}
+      onPress={isClickable ? onPress : undefined}
+      disabled={!isClickable}
     >
       <View style={styles.taskHeader}>
         <Text style={styles.taskIcon}>{getTaskIcon(task.type)}</Text>
         <View style={styles.taskInfo}>
-          <Text style={styles.taskTitle}>{task.title}</Text>
-          {task.completedAt && (
-            <Text style={styles.taskDate}>Completed: {task.completedAt}</Text>
+          <View style={styles.taskTitleRow}>
+            <Text style={styles.taskTitle}>{task.title}</Text>
+            {task.metadata?.requiresWearable && (
+              <View style={styles.wearableBadge}>
+                <Text style={styles.wearableBadgeText}>⌚</Text>
+              </View>
+            )}
+            {isClickable && (
+              <Text style={styles.tapToStartText}>Tap to start →</Text>
+            )}
+          </View>
+          {task.description && (
+            <Text style={styles.taskDescription}>{task.description}</Text>
           )}
-          {task.dueDate && (
-            <Text style={styles.taskDate}>Due: {task.dueDate}</Text>
+          {task.metadata?.activityGoal && (
+            <View style={styles.activityGoal}>
+              {task.metadata.activityGoal.steps && (
+                <Text style={styles.goalText}>
+                  Goal: {task.metadata.activityGoal.steps.toLocaleString()} steps
+                </Text>
+              )}
+              {task.metadata.activityGoal.distance && (
+                <Text style={styles.goalText}>
+                  Goal: {task.metadata.activityGoal.distance} km
+                </Text>
+              )}
+              {task.metadata.activityGoal.duration && (
+                <Text style={styles.goalText}>
+                  Duration: {task.metadata.activityGoal.duration} min
+                </Text>
+              )}
+            </View>
           )}
+          <View style={styles.taskMetaRow}>
+            {task.completedAt && (
+              <Text style={styles.taskDate}>Completed: {formatDate(task.completedAt)}</Text>
+            )}
+            {task.dueDate && !task.completedAt && (
+              <Text style={styles.taskDate}>Due: {formatDate(task.dueDate)}</Text>
+            )}
+            {statusBadge && (
+              <View style={[styles.statusBadge, { backgroundColor: statusBadge.color }]}>
+                <Text style={styles.statusBadgeText}>{statusBadge.text}</Text>
+              </View>
+            )}
+          </View>
         </View>
         {task.status === 'completed' && (
           <View style={styles.checkmark}>
@@ -142,9 +167,40 @@ const StudyProgressCircle = ({ percentage }: { percentage: number }) => {
 
 export default function Dashboard() {
   const { stepCount } = useHealthKit();
+  const { 
+    participant, 
+    currentStudy, 
+    selectedStudy, 
+    activeStudies, 
+    completedStudies,
+    getTasksByStatus,
+    getTasksForStudy,
+    setSelectedStudy 
+  } = useStudy();
   
-  // Calculate study progress (mock calculation - replace with real logic)
-  const studyProgress = 65; // This would come from actual study data
+  const [selectedActivityTask, setSelectedActivityTask] = useState<Task | null>(null);
+  const [showActivitySession, setShowActivitySession] = useState(false);
+  
+  const displayStudy = selectedStudy || currentStudy;
+  const studyTasks = displayStudy ? getTasksForStudy(displayStudy.id) : [];
+  const completedTasks = studyTasks.filter((task) => task.status === 'completed');
+  const upcomingTasks = studyTasks.filter((task) => task.status === 'pending' || task.status === 'in_progress');
+  
+  const studyProgress = displayStudy?.progress || 0;
+  const daysActive = displayStudy ? Math.floor(
+    (new Date().getTime() - new Date(displayStudy.startDate).getTime()) / 
+    (1000 * 60 * 60 * 24)
+  ) : 0;
+
+  const handleActivityTaskPress = (task: Task) => {
+    setSelectedActivityTask(task);
+    setShowActivitySession(true);
+  };
+
+  const handleSessionComplete = () => {
+    setShowActivitySession(false);
+    setSelectedActivityTask(null);
+  };
 
   return (
     <ScrollView
@@ -154,9 +210,109 @@ export default function Dashboard() {
     >
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.greeting}>Welcome back!</Text>
-        <Text style={styles.subtitle}>Your study progress</Text>
+        <Text style={styles.greeting}>Welcome back, {participant.name.split(' ')[0]}!</Text>
+        <Text style={styles.subtitle}>Research Study Participant</Text>
       </View>
+
+      {/* Study Selector */}
+      <View style={styles.studySelector}>
+        <Pressable
+          style={[
+            styles.selectorButton,
+            (!selectedStudy || selectedStudy.status === 'active') && styles.selectorButtonActive,
+          ]}
+          onPress={() => {
+            const activeStudy = activeStudies[0];
+            setSelectedStudy(activeStudy || undefined);
+          }}
+        >
+          <Text
+            style={[
+              styles.selectorButtonText,
+              (!selectedStudy || selectedStudy.status === 'active') && styles.selectorButtonTextActive,
+            ]}
+          >
+            Active ({activeStudies.length})
+          </Text>
+        </Pressable>
+        <Pressable
+          style={[
+            styles.selectorButton,
+            selectedStudy?.status === 'completed' && styles.selectorButtonActive,
+          ]}
+          onPress={() => {
+            const completedStudy = completedStudies[0];
+            setSelectedStudy(completedStudy || undefined);
+          }}
+        >
+          <Text
+            style={[
+              styles.selectorButtonText,
+              selectedStudy?.status === 'completed' && styles.selectorButtonTextActive,
+            ]}
+          >
+            Completed ({completedStudies.length})
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Study Dropdown - Show all studies of selected type */}
+      {(activeStudies.length > 1 || completedStudies.length > 1) && (
+        <View style={styles.studyDropdown}>
+          <Text style={styles.dropdownLabel}>
+            {(!selectedStudy || selectedStudy.status === 'active') ? 'Active Studies:' : 'Completed Studies:'}
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.studyList}>
+            {((!selectedStudy || selectedStudy.status === 'active') ? activeStudies : completedStudies).map((study) => (
+              <Pressable
+                key={study.id}
+                style={[
+                  styles.studyOption,
+                  selectedStudy?.id === study.id && styles.studyOptionSelected,
+                ]}
+                onPress={() => setSelectedStudy(study)}
+              >
+                <Text
+                  style={[
+                    styles.studyOptionText,
+                    selectedStudy?.id === study.id && styles.studyOptionTextSelected,
+                  ]}
+                >
+                  {study.name}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* Current Study Info */}
+      {displayStudy && (
+        <View style={styles.studyCard}>
+          <View style={styles.studyHeader}>
+            <View style={styles.studyIcon}>
+              <Text style={styles.studyIconText}>🔬</Text>
+            </View>
+            <View style={styles.studyInfo}>
+              <Text style={styles.studyName}>{displayStudy.name}</Text>
+              <Text style={[
+                styles.studyStatus,
+                displayStudy.status === 'completed' && styles.studyStatusCompleted,
+              ]}>
+                {displayStudy.status === 'active' ? 'Active Study' : 'Completed Study'}
+              </Text>
+            </View>
+          </View>
+          {displayStudy.description && (
+            <Text style={styles.studyDescription}>{displayStudy.description}</Text>
+          )}
+          <View style={styles.studyDates}>
+            <Text style={styles.studyDateText}>
+              {new Date(displayStudy.startDate).toLocaleDateString()} - {new Date(displayStudy.endDate).toLocaleDateString()}
+            </Text>
+          </View>
+        </View>
+      )}
 
       {/* Study Progress Section */}
       <View style={styles.progressSection}>
@@ -166,12 +322,12 @@ export default function Dashboard() {
             <StudyProgressCircle percentage={studyProgress} />
             <View style={styles.progressDetails}>
               <View style={styles.progressStat}>
-                <Text style={styles.progressStatValue}>65%</Text>
+                <Text style={styles.progressStatValue}>{studyProgress}%</Text>
                 <Text style={styles.progressStatLabel}>Overall</Text>
               </View>
               <View style={styles.progressDivider} />
               <View style={styles.progressStat}>
-                <Text style={styles.progressStatValue}>12</Text>
+                <Text style={styles.progressStatValue}>{daysActive}</Text>
                 <Text style={styles.progressStatLabel}>Days Active</Text>
               </View>
               <View style={styles.progressDivider} />
@@ -188,23 +344,58 @@ export default function Dashboard() {
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Completed Tasks</Text>
-          <Text style={styles.sectionCount}>{mockCompletedTasks.length}</Text>
+          <Text style={styles.sectionCount}>{completedTasks.length}</Text>
         </View>
-        {mockCompletedTasks.map((task) => (
-          <TaskCard key={task.id} task={task} />
-        ))}
+        {completedTasks.length > 0 ? (
+          completedTasks.map((task) => (
+            <TaskCard 
+              key={task.id} 
+              task={task} 
+              onPress={() => handleActivityTaskPress(task)}
+            />
+          ))
+        ) : (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyStateText}>No completed tasks yet</Text>
+          </View>
+        )}
       </View>
 
       {/* Upcoming Tasks Section */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Upcoming Tasks</Text>
-          <Text style={styles.sectionCount}>{mockUpcomingTasks.length}</Text>
+          <Text style={styles.sectionCount}>{upcomingTasks.length}</Text>
         </View>
-        {mockUpcomingTasks.map((task) => (
-          <TaskCard key={task.id} task={task} />
-        ))}
+        {upcomingTasks.length > 0 ? (
+          upcomingTasks.map((task) => (
+            <TaskCard 
+              key={task.id} 
+              task={task} 
+              onPress={() => handleActivityTaskPress(task)}
+            />
+          ))
+        ) : (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyStateText}>No upcoming tasks</Text>
+          </View>
+        )}
       </View>
+
+      {/* Activity Session Modal */}
+      {selectedActivityTask && (
+        <Modal
+          visible={showActivitySession}
+          animationType="slide"
+          onRequestClose={() => setShowActivitySession(false)}
+        >
+          <ActivitySessionScreen
+            task={selectedActivityTask}
+            onComplete={handleSessionComplete}
+            onClose={() => setShowActivitySession(false)}
+          />
+        </Modal>
+      )}
 
       {/* Bottom padding for navigation */}
       <View style={styles.bottomPadding} />
@@ -375,5 +566,188 @@ const styles = StyleSheet.create({
   },
   bottomPadding: {
     height: 100,
+  },
+  studyCard: {
+    backgroundColor: '#2C2C2E',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: '#3A3A3C',
+  },
+  studyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  studyIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#3A3A3C',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  studyIconText: {
+    fontSize: 24,
+  },
+  studyInfo: {
+    flex: 1,
+  },
+  studyName: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    marginBottom: 4,
+  },
+  studyStatus: {
+    fontSize: 12,
+    color: '#27AE60',
+    fontWeight: '600',
+    textTransform: 'uppercase',
+  },
+  studyDescription: {
+    fontSize: 14,
+    color: '#A0A0A0',
+    lineHeight: 20,
+    marginBottom: 12,
+  },
+  studyDates: {
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#3A3A3C',
+  },
+  studyDateText: {
+    fontSize: 12,
+    color: '#A0A0A0',
+  },
+  taskTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  wearableBadge: {
+    marginLeft: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    backgroundColor: '#3A3A3C',
+    borderRadius: 4,
+  },
+  wearableBadgeText: {
+    fontSize: 12,
+  },
+  tapToStartText: {
+    fontSize: 11,
+    color: '#4A9EFF',
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  taskDescription: {
+    fontSize: 13,
+    color: '#A0A0A0',
+    marginBottom: 8,
+    lineHeight: 18,
+  },
+  activityGoal: {
+    marginBottom: 8,
+  },
+  goalText: {
+    fontSize: 12,
+    color: '#FFD700',
+    fontWeight: '500',
+    marginBottom: 2,
+  },
+  taskMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    marginLeft: 8,
+  },
+  statusBadgeText: {
+    fontSize: 10,
+    color: '#FFFFFF',
+    fontWeight: '600',
+    textTransform: 'uppercase',
+  },
+  emptyState: {
+    backgroundColor: '#2C2C2E',
+    borderRadius: 12,
+    padding: 24,
+    alignItems: 'center',
+  },
+  emptyStateText: {
+    fontSize: 14,
+    color: '#A0A0A0',
+    fontStyle: 'italic',
+  },
+  studySelector: {
+    flexDirection: 'row',
+    backgroundColor: '#2C2C2E',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 16,
+  },
+  selectorButton: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectorButtonActive: {
+    backgroundColor: '#4A9EFF',
+  },
+  selectorButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#A0A0A0',
+  },
+  selectorButtonTextActive: {
+    color: '#FFFFFF',
+  },
+  studyDropdown: {
+    marginBottom: 16,
+  },
+  dropdownLabel: {
+    fontSize: 12,
+    color: '#A0A0A0',
+    marginBottom: 8,
+    fontWeight: '600',
+  },
+  studyList: {
+    flexDirection: 'row',
+  },
+  studyOption: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#2C2C2E',
+    marginRight: 8,
+    borderWidth: 1,
+    borderColor: '#3A3A3C',
+  },
+  studyOptionSelected: {
+    backgroundColor: '#4A9EFF',
+    borderColor: '#4A9EFF',
+  },
+  studyOptionText: {
+    fontSize: 13,
+    color: '#A0A0A0',
+    fontWeight: '500',
+  },
+  studyOptionTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  studyStatusCompleted: {
+    color: '#FFD700',
   },
 });

@@ -8,6 +8,8 @@ import LabsScreen from './components/LabsScreen';
 import SymptomsScreen from './components/SymptomsScreen';
 import SurveysScreen from './components/SurveysScreen';
 import SettingsScreen from './components/SettingsScreen';
+import { StudyProvider, useStudy } from './contexts/StudyContext';
+import { useTaskNotifications } from './hooks/useTaskNotifications';
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -21,6 +23,24 @@ export default function App() {
       </>
     );
   }
+
+  return (
+    <StudyProvider>
+      <AppContent activeTab={activeTab} setActiveTab={setActiveTab} />
+    </StudyProvider>
+  );
+}
+
+interface AppContentProps {
+  activeTab: TabType;
+  setActiveTab: (tab: TabType) => void;
+}
+
+function AppContent({ activeTab, setActiveTab }: AppContentProps) {
+  const { tasks } = useStudy();
+
+  // Initialize and schedule notifications for due tasks
+  useTaskNotifications(tasks);
 
   const renderScreen = () => {
     switch (activeTab) {
