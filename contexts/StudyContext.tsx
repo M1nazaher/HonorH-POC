@@ -15,12 +15,13 @@ interface StudyContextType {
   updateTaskStatus: (taskId: string, status: Task['status']) => void;
   setSelectedStudy: (study: Study | undefined) => void;
   getTasksForStudy: (studyId: string) => Task[];
+  joinStudyByCode: (code: string) => { success: boolean; error?: string };
 }
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
 
 export const StudyProvider = ({ children }: { children: ReactNode }) => {
-  const [participant] = useState<Participant>(mockParticipant);
+  const [participant, setParticipant] = useState<Participant>(mockParticipant);
   const [tasks, setTasks] = useState<Task[]>(mockTasks);
   const [selectedStudy, setSelectedStudy] = useState<Study | undefined>(participant.currentStudy);
 
@@ -55,6 +56,50 @@ export const StudyProvider = ({ children }: { children: ReactNode }) => {
     return tasks.filter((task) => task.studyId === studyId);
   };
 
+  const joinStudyByCode = (code: string): { success: boolean; error?: string } => {
+    const normalizedCode = code.trim().toUpperCase();
+
+    if (normalizedCode !== 'STUD1') {
+      return { success: false, error: 'No studies found with this code.' };
+    }
+
+    // If a study with this id already exists, just select it
+    const existing = participant.studies.find((s) => s.id === 'study-STUD1');
+    if (existing) {
+      setSelectedStudy(existing);
+      setParticipant((prev) => ({
+        ...prev,
+        currentStudy: existing,
+      }));
+      return { success: true };
+    }
+
+    const today = new Date();
+    const startDate = today.toISOString().split('T')[0];
+    const end = new Date(today.getTime() + 90 * 24 * 60 * 60 * 1000);
+    const endDate = end.toISOString().split('T')[0];
+
+    const newStudy: Study = {
+      id: 'study-STUD1',
+      name: 'STUD1 Extension Study',
+      description: 'An additional study joined via access code STUD1.',
+      startDate,
+      endDate,
+      status: 'active',
+      participantId: participant.id,
+      progress: 0,
+    };
+
+    setParticipant((prev) => ({
+      ...prev,
+      studies: [...prev.studies, newStudy],
+      currentStudy: newStudy,
+    }));
+    setSelectedStudy(newStudy);
+
+    return { success: true };
+  };
+
   return (
     <StudyContext.Provider
       value={{
@@ -70,6 +115,7 @@ export const StudyProvider = ({ children }: { children: ReactNode }) => {
         updateTaskStatus,
         setSelectedStudy,
         getTasksForStudy,
+        joinStudyByCode,
       }}
     >
       {children}

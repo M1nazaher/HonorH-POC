@@ -6,6 +6,7 @@ import {
   ScrollView,
   Pressable,
   Modal,
+  TextInput,
 } from 'react-native';
 import { useHealthKit } from '../hooks/useHealthKit';
 import { Task, TaskType, TaskStatus } from '../types/study';
@@ -179,11 +180,15 @@ export default function Dashboard({ initialTaskId }: DashboardProps) {
     completedStudies,
     getTasksByStatus,
     getTasksForStudy,
-    setSelectedStudy 
+    setSelectedStudy,
+    joinStudyByCode,
   } = useStudy();
   
   const [selectedActivityTask, setSelectedActivityTask] = useState<Task | null>(null);
   const [showActivitySession, setShowActivitySession] = useState(false);
+  const [showJoinModal, setShowJoinModal] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [joinError, setJoinError] = useState('');
   
   const displayStudy = selectedStudy || currentStudy;
   const studyTasks = displayStudy ? getTasksForStudy(displayStudy.id) : [];
@@ -204,6 +209,23 @@ export default function Dashboard({ initialTaskId }: DashboardProps) {
   const handleSessionComplete = () => {
     setShowActivitySession(false);
     setSelectedActivityTask(null);
+  };
+
+  const handleJoinStudySubmit = () => {
+    const code = joinCode.trim();
+    if (!code) {
+      setJoinError('Please enter a study code.');
+      return;
+    }
+
+    const result = joinStudyByCode(code);
+    if (result.success) {
+      setShowJoinModal(false);
+      setJoinCode('');
+      setJoinError('');
+    } else {
+      setJoinError(result.error || 'No studies found with this code.');
+    }
   };
 
   // If navigated from a notification for a physical activity task, open that session
@@ -227,6 +249,20 @@ export default function Dashboard({ initialTaskId }: DashboardProps) {
       <View style={styles.header}>
         <Text style={styles.greeting}>Welcome back, {participant.name.split(' ')[0]}!</Text>
         <Text style={styles.subtitle}>Research Study Participant</Text>
+      </View>
+
+      {/* Join Study Button */}
+      <View style={styles.joinStudyContainer}>
+        <Pressable
+          style={styles.joinStudyButton}
+          onPress={() => {
+            setJoinCode('');
+            setJoinError('');
+            setShowJoinModal(true);
+          }}
+        >
+          <Text style={styles.joinStudyButtonText}>Join a Study</Text>
+        </Pressable>
       </View>
 
       {/* Study Selector */}
@@ -412,6 +448,53 @@ export default function Dashboard({ initialTaskId }: DashboardProps) {
         </Modal>
       )}
 
+      {/* Join Study Modal */}
+      <Modal
+        visible={showJoinModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowJoinModal(false)}
+      >
+        <View style={styles.joinModalOverlay}>
+          <View style={styles.joinModalContent}>
+            <Text style={styles.joinModalTitle}>Join a Study</Text>
+            <Text style={styles.joinModalSubtitle}>
+              Enter your study access code to join.
+            </Text>
+            <TextInput
+              style={styles.joinCodeInput}
+              placeholder="Enter code (e.g. STUD1)"
+              placeholderTextColor="#666"
+              autoCapitalize="characters"
+              value={joinCode}
+              onChangeText={(text) => {
+                setJoinCode(text.toUpperCase());
+                setJoinError('');
+              }}
+            />
+            {joinError ? <Text style={styles.joinErrorText}>{joinError}</Text> : null}
+            <View style={styles.joinModalButtons}>
+              <Pressable
+                style={[styles.joinModalButton, styles.joinModalCancelButton]}
+                onPress={() => {
+                  setShowJoinModal(false);
+                  setJoinCode('');
+                  setJoinError('');
+                }}
+              >
+                <Text style={styles.joinModalCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.joinModalButton, styles.joinModalConfirmButton]}
+                onPress={handleJoinStudySubmit}
+              >
+                <Text style={styles.joinModalConfirmText}>Join</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Bottom padding for navigation */}
       <View style={styles.bottomPadding} />
     </ScrollView>
@@ -439,6 +522,21 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 16,
     color: '#A0A0A0',
+  },
+  joinStudyContainer: {
+    marginBottom: 16,
+    alignItems: 'flex-start',
+  },
+  joinStudyButton: {
+    backgroundColor: '#4A9EFF',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  joinStudyButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
   },
   progressSection: {
     marginBottom: 32,
@@ -701,6 +799,73 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#A0A0A0',
     fontStyle: 'italic',
+  },
+  joinModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  joinModalContent: {
+    width: '100%',
+    backgroundColor: '#2C2C2E',
+    borderRadius: 16,
+    padding: 20,
+  },
+  joinModalTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    marginBottom: 8,
+  },
+  joinModalSubtitle: {
+    fontSize: 14,
+    color: '#A0A0A0',
+    marginBottom: 16,
+  },
+  joinCodeInput: {
+    backgroundColor: '#1E1E1E',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#3A3A3C',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: '#FFFFFF',
+    fontSize: 16,
+    marginBottom: 8,
+  },
+  joinErrorText: {
+    color: '#E74C3C',
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  joinModalButtons: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: 12,
+  },
+  joinModalButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    marginLeft: 8,
+  },
+  joinModalCancelButton: {
+    backgroundColor: '#3A3A3C',
+  },
+  joinModalConfirmButton: {
+    backgroundColor: '#27AE60',
+  },
+  joinModalCancelText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  joinModalConfirmText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
   },
   studySelector: {
     flexDirection: 'row',
