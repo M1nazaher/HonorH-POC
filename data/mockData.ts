@@ -181,7 +181,7 @@ export const mockTasks: Task[] = [
     type: 'physical_activity',
     status: 'pending',
     assignedDate: '2026-01-27',
-    dueDate: '2026-01-29',
+    dueDate: fiveMinutesFromNow,
     metadata: {
       requiresWearable: true,
       activityGoal: {

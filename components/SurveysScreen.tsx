@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View, ScrollView, Pressable } from 'react-native';
 import { useStudy } from '../contexts/StudyContext';
 import { Task } from '../types/study';
@@ -62,7 +62,11 @@ const SurveyCard = ({ task, onPress }: { task: Task; onPress: () => void }) => {
   );
 };
 
-export default function SurveysScreen() {
+interface SurveysScreenProps {
+  initialTaskId?: string;
+}
+
+export default function SurveysScreen({ initialTaskId }: SurveysScreenProps) {
   const { getTasksByType, selectedStudy, currentStudy, getTasksForStudy, updateTaskStatus } = useStudy();
   const displayStudy = selectedStudy || currentStudy;
   const allSurveys = getTasksByType('survey');
@@ -85,6 +89,17 @@ export default function SurveysScreen() {
     setIsFormVisible(false);
     setSelectedSurvey(null);
   };
+
+  // If navigated from a notification for a survey task, open that survey form
+  useEffect(() => {
+    if (!initialTaskId) return;
+
+    const task = surveys.find((s) => s.id === initialTaskId);
+    if (!task) return;
+
+    setSelectedSurvey(task);
+    setIsFormVisible(true);
+  }, [initialTaskId, surveys]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>

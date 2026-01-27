@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -165,13 +165,17 @@ const StudyProgressCircle = ({ percentage }: { percentage: number }) => {
   );
 };
 
-export default function Dashboard() {
+interface DashboardProps {
+  initialTaskId?: string;
+}
+
+export default function Dashboard({ initialTaskId }: DashboardProps) {
   const { stepCount } = useHealthKit();
-  const { 
-    participant, 
-    currentStudy, 
-    selectedStudy, 
-    activeStudies, 
+  const {
+    participant,
+    currentStudy,
+    selectedStudy,
+    activeStudies,
     completedStudies,
     getTasksByStatus,
     getTasksForStudy,
@@ -201,6 +205,17 @@ export default function Dashboard() {
     setShowActivitySession(false);
     setSelectedActivityTask(null);
   };
+
+  // If navigated from a notification for a physical activity task, open that session
+  useEffect(() => {
+    if (!initialTaskId) return;
+
+    const task = studyTasks.find((t) => t.id === initialTaskId && t.type === 'physical_activity');
+    if (!task) return;
+
+    setSelectedActivityTask(task);
+    setShowActivitySession(true);
+  }, [initialTaskId, studyTasks]);
 
   return (
     <ScrollView
